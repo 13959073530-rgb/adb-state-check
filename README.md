@@ -11,7 +11,15 @@ adb devices -l | python adb_state.py
 python adb_state.py devices.txt --json
 ```
 
-输入文件支持 UTF-8 和带 BOM 的 UTF-16。每次输入一份完整的设备列表，保留标题行。
+输入文件支持 UTF-8 和带 BOM 的 UTF-16。每次检测请保留标题行。
+
+## 排查反复断连
+
+把多次输出依次保存在同一文件，运行 `python adb_state.py devices.txt --history`。每行 `List of devices attached` 开始一次新检测，空列表也会保留。设备序号在每次检测中重新计算，无法跨次识别同一台设备。
+
+默认只显示最后一次结果。加上 `--history --json` 后按时间顺序输出数组。两种模式的退出码都取决于最后一次检测。
+
+## 单次检测示例
 
 ```text
 List of devices attached

@@ -1,5 +1,6 @@
 """Summarize saved adb devices output without exposing device identifiers."""
 import argparse
+from collections import deque
 import json
 import sys
 from pathlib import Path
@@ -17,15 +18,17 @@ HINTS = {
 }
 
 
-def summarize(text):
-    devices = []
-    started = False
+def snapshots(text):
+    """Keep each list independent, including snapshots with zero devices."""
+    devices = None
     for line in text.splitlines():
         line = line.strip().lstrip("\ufeff")
         if line == "List of devices attached":
-            started = True
+            if devices is not None:
+                yield report(devices)
+            devices = []
             continue
-        if not started or not line or line.startswith(("*", "adb:", "error:")):
+        if devices is None or not line or line.startswith(("*", "adb:", "error:")):
             continue
         parts = line.split(maxsplit=1)
         if len(parts) < 2:
@@ -35,32 +38,45 @@ def summarize(text):
         if state not in HINTS:
             state = "unknown"
         devices.append({"index": len(devices) + 1, "state": state, "hint": HINTS[state]})
-    if not started:
+    if devices is None:
         raise ValueError("缺少 adb devices 输出标题，请检查输入。")
+    yield report(devices)
+
+
+def report(devices):
     return {"devices": devices, "ready": len(devices) == 1 and devices[0]["state"] == "device"}
+
+
+def summarize(text):
+    return deque(snapshots(text), maxlen=1)[0]
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("file", nargs="?", help="saved adb output (default stdin)")
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--history", action="store_true", help="show every snapshot in input order")
     args = parser.parse_args()
     try:
         raw = Path(args.file).read_bytes() if args.file else sys.stdin.buffer.read()
         encoding = "utf-16" if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
-        result = summarize(raw.decode(encoding))
+        text = raw.decode(encoding)
+        results = list(snapshots(text)) if args.history else [summarize(text)]
     except (OSError, ValueError) as exc:
         parser.error(str(exc) if type(exc) is ValueError else "无法读取输入，请使用 UTF-8 或带 BOM 的 UTF-16。")
     if args.json:
-        print(json.dumps(result, ensure_ascii=False))
+        print(json.dumps(results if args.history else results[-1], ensure_ascii=False))
     else:
-        if not result["devices"]:
-            print("未检测到设备。请检查数据线和 USB 调试状态。")
-        if len(result["devices"]) > 1:
-            print("检测到多个设备。执行后续命令时请用 adb -s 指定目标。")
-        for item in result["devices"]:
-            print("#{index}  {state}  {hint}".format(**item))
-    return 0 if result["ready"] else 1
+        for number, result in enumerate(results, 1):
+            if args.history:
+                print(f"第 {number} 次检测")
+            if not result["devices"]:
+                print("未检测到设备。请检查数据线和 USB 调试状态。")
+            if len(result["devices"]) > 1:
+                print("检测到多个设备。执行后续命令时请用 adb -s 指定目标。")
+            for item in result["devices"]:
+                print("#{index}  {state}  {hint}".format(**item))
+    return 0 if results[-1]["ready"] else 1
 
 
 if __name__ == "__main__":

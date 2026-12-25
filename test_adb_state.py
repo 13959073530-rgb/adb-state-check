@@ -1,11 +1,25 @@
 import unittest
 
-from adb_state import summarize
+from adb_state import snapshots, summarize
 
 HEADER = "List of devices attached\n"
 
 
 class AdbTests(unittest.TestCase):
+    def test_reconnect(self):
+        text = HEADER + "demo offline\n" + HEADER + "demo device\n"
+        self.assertTrue(summarize(text)["ready"])
+        history = list(snapshots(text))
+        self.assertEqual([s["ready"] for s in history], [False, True])
+        self.assertNotIn("demo", str(history))
+
+    def test_disconnect(self):
+        text = HEADER + "demo device\n" + HEADER
+        self.assertEqual(summarize(text), {"devices": [], "ready": False})
+
+    def test_repeated_empty_lists(self):
+        self.assertEqual(len(list(snapshots(HEADER * 3))), 3)
+
     def test_single(self):
         result = summarize("* daemon started successfully *\n" + HEADER + "demo\tdevice product:fake")
         self.assertTrue(result["ready"])
