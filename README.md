@@ -34,4 +34,14 @@ demo123  unauthorized
 
 退出码 0 表示恰好一台设备且状态为 `device`，1 表示无设备、多设备或状态异常，2 表示输入错误。`ready` 只描述 ADB 连接，无法判断系统是否完成启动。请勿直接分享原始文件。
 
+## 区分服务故障和设备断开
+
+如果日志包含标准错误输出，工具会识别常见的 ADB 服务启动和连接失败信息。只包含标准输出的管道无法看到这些错误。可以在 PowerShell 中运行以下命令。
+
+```powershell
+adb devices -l 2>&1 | python adb_state.py --json
+```
+
+检测到明确的失败信息后，本次结果会舍弃可能过时的设备列表，返回 `{"devices": [], "ready": false, "error": "adb_command_failed"}`。原始错误中的路径和网络地址不会写入摘要。最后一次检测失败时退出码为 2，正常空列表仍为 1。下一行设备列表标题会开始新检测。
+
 运行模拟测试用 `python -m unittest -v`。

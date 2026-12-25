@@ -21,14 +21,23 @@ HINTS = {
 def snapshots(text):
     """Keep each list independent, including snapshots with zero devices."""
     devices = None
+    failed = False
     for line in text.splitlines():
-        line = line.strip().lstrip("\ufeff")
+        line = line.strip().lstrip("\ufeff").strip()
         if line == "List of devices attached":
             if devices is not None:
-                yield report(devices)
+                yield report(devices, failed)
             devices = []
+            failed = False
             continue
-        if devices is None or not line or line.startswith(("*", "adb:", "error:")):
+        if line.lower().startswith(("adb: error:", "adb: failed", "adb.exe: failed",
+                                    "adb.exe: error:", "error:", "* failed to start daemon",
+                                    "adb server didn't ack", "cannot connect to daemon")):
+            if devices is None:
+                devices = []
+            failed = True
+            continue
+        if devices is None or not line or line.startswith(("*", "adb:", "adb.exe:")):
             continue
         parts = line.split(maxsplit=1)
         if len(parts) < 2:
@@ -40,10 +49,12 @@ def snapshots(text):
         devices.append({"index": len(devices) + 1, "state": state, "hint": HINTS[state]})
     if devices is None:
         raise ValueError("缺少 adb devices 输出标题，请检查输入。")
-    yield report(devices)
+    yield report(devices, failed)
 
 
-def report(devices):
+def report(devices, failed=False):
+    if failed:
+        return {"devices": [], "ready": False, "error": "adb_command_failed"}
     return {"devices": devices, "ready": len(devices) == 1 and devices[0]["state"] == "device"}
 
 
@@ -70,12 +81,17 @@ def main():
         for number, result in enumerate(results, 1):
             if args.history:
                 print(f"第 {number} 次检测")
+            if result.get("error"):
+                print("ADB 命令失败，无法判断连接状态。请检查本机 ADB 服务并重新检测。")
+                continue
             if not result["devices"]:
                 print("未检测到设备。请检查数据线和 USB 调试状态。")
             if len(result["devices"]) > 1:
                 print("检测到多个设备。执行后续命令时请用 adb -s 指定目标。")
             for item in result["devices"]:
                 print("#{index}  {state}  {hint}".format(**item))
+    if results[-1].get("error"):
+        return 2
     return 0 if results[-1]["ready"] else 1
 
 
